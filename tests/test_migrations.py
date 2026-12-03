@@ -76,7 +76,7 @@ def test_empty_database_migrates_to_head_and_is_idempotent(
     monkeypatch, isolated_database_uri
 ):
     migrate_uri(monkeypatch, isolated_database_uri)
-    assert current_revision(isolated_database_uri) == "0003_title_search_indexes"
+    assert current_revision(isolated_database_uri) == "0004_episode_groups"
 
     engine = create_engine(isolated_database_uri)
     try:
@@ -85,7 +85,7 @@ def test_empty_database_migrates_to_head_and_is_idempotent(
         engine.dispose()
 
     migrate_uri(monkeypatch, isolated_database_uri)
-    assert current_revision(isolated_database_uri) == "0003_title_search_indexes"
+    assert current_revision(isolated_database_uri) == "0004_episode_groups"
 
 
 def test_unversioned_legacy_database_is_adopted_and_preserves_cast_data(
@@ -171,7 +171,7 @@ def test_already_current_unversioned_database_is_adopted(
     engine.dispose()
 
     migrate_uri(monkeypatch, isolated_database_uri)
-    assert current_revision(isolated_database_uri) == "0003_title_search_indexes"
+    assert current_revision(isolated_database_uri) == "0004_episode_groups"
 
 
 def test_partial_schema_is_not_stamped(monkeypatch, isolated_database_uri):
@@ -197,7 +197,7 @@ def test_simultaneous_migrators_serialize(monkeypatch, isolated_database_uri):
         futures = [executor.submit(run_migrations) for _ in range(2)]
         for future in futures:
             future.result(timeout=30)
-    assert current_revision(isolated_database_uri) == "0003_title_search_indexes"
+    assert current_revision(isolated_database_uri) == "0004_episode_groups"
 
 
 def test_title_search_function_and_indexes_are_owned_by_schema_migration(

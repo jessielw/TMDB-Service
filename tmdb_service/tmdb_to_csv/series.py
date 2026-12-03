@@ -1,10 +1,17 @@
 import asyncio
 from pathlib import Path
-from time import time
 from typing import Any
 
 import aiohttp
 
+from tmdb_service.episode_groups import (
+    GROUP_FIELDNAMES,
+    PART_FIELDNAMES,
+    RateLimiter,
+    attach_episode_groups,
+    episode_group_rows,
+    series_url,
+)
 from tmdb_service.globals import global_config, tmdb_logger
 from tmdb_service.tasks import fetch_tmdb
 
@@ -23,6 +30,8 @@ def get_series_dedup_sets() -> dict[str, set]:
         "series_production_countries": set(),
         "series_countries_assoc": set(),
         "series_seasons": set(),
+        "series_episode_groups": set(),
+        "series_episode_group_parts": set(),
         "series_spoken_languages": set(),
         "series_languages_assoc": set(),
         "series_cast_members": set(),
@@ -49,6 +58,8 @@ def get_series_csvs(base_path: Path) -> dict[str, Path]:
         "series_production_countries": base_path / "series_production_countries.csv",
         "series_countries_assoc": base_path / "series_countries_assoc.csv",
         "series_seasons": base_path / "series_seasons.csv",
+        "series_episode_groups": base_path / "series_episode_groups.csv",
+        "series_episode_group_parts": base_path / "series_episode_group_parts.csv",
         "series_spoken_languages": base_path / "series_spoken_languages.csv",
         "series_languages_assoc": base_path / "series_languages_assoc.csv",
         "series_alternative_titles": base_path / "series_alternative_titles.csv",
@@ -145,6 +156,8 @@ SERIES_FIELDNAMES = {
         "series_id",
     ],
     "series_spoken_languages": ["iso_639_1", "english_name", "name"],
+    "series_episode_groups": GROUP_FIELDNAMES,
+    "series_episode_group_parts": PART_FIELDNAMES,
     "series_languages_assoc": ["series_id", "language_id"],
     "series_alternative_titles": ["iso_3166_1", "title", "type", "series_id"],
     "series_cast_members": [
@@ -192,28 +205,36 @@ async def process_series(
     dedup_sets: dict[str, set[Any]],
 ) -> int:
     """Write a series chunk and return the number of transient processing failures."""
-    urls = [
-        f"https://api.themoviedb.org/3/tv/{series_id}?append_to_response=alternative_titles,credits,"
-        f"external_ids,keywords,videos"
-        for series_id in series_ids
-    ]
+    urls = [series_url(series_id) for series_id in series_ids]
     max_connections = global_config.TMDB_MAX_CONNECTIONS
     rate_limit = global_config.TMDB_RATE_LIMIT * max_connections
     semaphore = asyncio.Semaphore(max_connections)
     connector = aiohttp.TCPConnector(limit=max_connections)
-    start_time_loop = time()
+    # One budget for every request, episode-group requests included.
+    limiter = RateLimiter(rate_limit)
     fetch_failures = 0
 
     async with aiohttp.ClientSession(connector=connector) as session:
 
-        async def fetch_with_semaphore(url_for_task: str, index: int):
-            delay = start_time_loop + (index / rate_limit) - time()
-            if delay > 0:
-                await asyncio.sleep(delay)
+        async def limited_fetch(url: str):
             async with semaphore:
-                return await fetch_tmdb(session, url_for_task, headers)
+                await limiter.wait()
+                return await fetch_tmdb(session, url, headers)
 
-        tasks = [fetch_with_semaphore(url, index) for index, url in enumerate(urls)]
+        async def fetch_with_semaphore(url_for_task: str):
+            data = await limited_fetch(url_for_task)
+            if isinstance(data, dict):
+                failed_groups = await attach_episode_groups(data, limited_fetch)
+                if failed_groups:
+                    # The series is still written; it loses these groups
+                    # until the next sweep or per-series update.
+                    tmdb_logger.warning(
+                        f"{failed_groups} episode group(s) of series "
+                        f"{data.get('id')} could not be fetched."
+                    )
+            return data
+
+        tasks = [fetch_with_semaphore(url) for url in urls]
         for coro in asyncio.as_completed(tasks):
             try:
                 data = await coro
@@ -422,6 +443,22 @@ async def process_series(
                             }
                         )
                         dedup_sets["series_seasons"].add(season_id)
+
+                # --- Episode Groups and their Parts ---
+                group_rows, part_rows = episode_group_rows(
+                    data["id"], data.get("episode_group_details", [])
+                )
+                for row in group_rows:
+                    if row["id"] not in dedup_sets["series_episode_groups"]:
+                        writers["series_episode_groups"].writerow(row)
+                        dedup_sets["series_episode_groups"].add(row["id"])
+                for row in part_rows:
+                    if (
+                        row["id"] not in dedup_sets["series_episode_group_parts"]
+                        and row["group_id"] in dedup_sets["series_episode_groups"]
+                    ):
+                        writers["series_episode_group_parts"].writerow(row)
+                        dedup_sets["series_episode_group_parts"].add(row["id"])
 
                 # --- Spoken Languages and Associations ---
                 for language in data.get("spoken_languages", []):
@@ -684,6 +721,16 @@ def get_series_copy_commands(base_path: Path) -> list[Any]:
                 "series_id",
             ],
             f"{base_path}/series_seasons.csv",
+        ),
+        (
+            "staging_series_episode_groups",
+            GROUP_FIELDNAMES,
+            f"{base_path}/series_episode_groups.csv",
+        ),
+        (
+            "staging_series_episode_group_parts",
+            PART_FIELDNAMES,
+            f"{base_path}/series_episode_group_parts.csv",
         ),
         (
             "staging_series_spoken_languages",

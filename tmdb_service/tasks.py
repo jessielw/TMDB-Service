@@ -13,6 +13,7 @@ import aiofiles
 import aiohttp
 from sqlalchemy import delete
 
+from tmdb_service.episode_groups import RateLimiter, attach_episode_groups, series_url
 from tmdb_service.globals import db, global_config, tmdb_logger
 from tmdb_service.models.movies import Movie
 from tmdb_service.models.series import Series
@@ -136,11 +137,7 @@ def get_movie_urls(ids) -> list[str]:
 
 def get_series_urls(ids) -> list[str]:
     """Return list of URLs"""
-    return [
-        f"https://api.themoviedb.org/3/tv/{tmdb_id}?append_to_response=alternative_titles,credits,"
-        f"external_ids,keywords,videos"
-        for tmdb_id in ids
-    ]
+    return [series_url(tmdb_id) for tmdb_id in ids]
 
 
 async def fetch_tmdb(
@@ -182,15 +179,24 @@ async def fetch_and_process(
     semaphore = asyncio.Semaphore(max_connections)
     headers = get_tmdb_api_headers()
     connector = aiohttp.TCPConnector(limit=max_connections)
-    start_time_loop = time()
+    # One budget for every request, episode-group requests included.
+    limiter = RateLimiter(rate_limit)
 
-    async def fetch_with_semaphore(url_for_task: str, index: int):
-        delay = start_time_loop + (index / rate_limit) - time()
-        if delay > 0:
-            await asyncio.sleep(delay)
+    async def limited_fetch(url: str):
         async with semaphore:
-            api_result = await fetch_tmdb(session, url_for_task, headers)
-            return url_for_task, api_result
+            await limiter.wait()
+            return await fetch_tmdb(session, url, headers)
+
+    async def fetch_with_semaphore(url_for_task: str):
+        api_result = await limited_fetch(url_for_task)
+        if item_type == "series" and isinstance(api_result, dict):
+            failed_groups = await attach_episode_groups(api_result, limited_fetch)
+            if failed_groups:
+                tmdb_logger.warning(
+                    f"{log_prefix}: {failed_groups} episode group(s) of series "
+                    f"{api_result.get('id')} could not be fetched; stored without them."
+                )
+        return url_for_task, api_result
 
     results_batch = []
     ids_to_delete = []
@@ -199,7 +205,7 @@ async def fetch_and_process(
     exceptions = 0
 
     async with aiohttp.ClientSession(connector=connector) as session:
-        tasks = [fetch_with_semaphore(url, index) for index, url in enumerate(urls)]
+        tasks = [fetch_with_semaphore(url) for url in urls]
         for i, coro_task in enumerate(asyncio.as_completed(tasks), 1):
             original_url, result_data = await coro_task
 
@@ -275,15 +281,20 @@ async def ingest_single_movie(movie_id: int) -> None:
 
 async def ingest_single_series(series_id: int):
     """Fetch a single series from TMDB API and add to the database"""
-    url = (
-        f"https://api.themoviedb.org/3/tv/{series_id}?append_to_response=alternative_titles,credits,"
-        f"external_ids,keywords,videos"
-    )
+    headers = get_tmdb_api_headers()
     async with aiohttp.ClientSession() as session:
-        async with session.get(url, headers=get_tmdb_api_headers()) as response:
+        async with session.get(series_url(series_id), headers=headers) as response:
             response.raise_for_status()
             data = await response.json()
-            insert_series(data)
+        failed_groups = await attach_episode_groups(
+            data, lambda url: fetch_tmdb(session, url, headers)
+        )
+        if failed_groups:
+            tmdb_logger.warning(
+                f"{failed_groups} episode group(s) of series {series_id} could not "
+                "be fetched; stored without them."
+            )
+        insert_series(data)
 
 
 def add_movies(movies_data: Sequence[dict]) -> list[int]:

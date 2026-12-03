@@ -376,6 +376,52 @@ class SeriesVideos(db.Model, MappedAsDataclass):
     )
 
 
+class SeriesEpisodeGroupParts(db.Model, MappedAsDataclass):
+    __bind_key__ = "tmdb"
+    __tablename__ = "series_episode_group_parts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str | None] = mapped_column(default=None)
+    part_order: Mapped[int | None] = mapped_column(default=None)
+    locked: Mapped[bool | None] = mapped_column(default=None)
+    episode_count: Mapped[int | None] = mapped_column(default=None)
+    first_season_number: Mapped[int | None] = mapped_column(default=None)
+    first_episode_number: Mapped[int | None] = mapped_column(default=None)
+    last_season_number: Mapped[int | None] = mapped_column(default=None)
+    last_episode_number: Mapped[int | None] = mapped_column(default=None)
+    air_date: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+
+    # many-to-one relationship
+    group_id: Mapped[str | None] = mapped_column(
+        ForeignKey("series_episode_groups.id"), init=False
+    )
+    group: Mapped["SeriesEpisodeGroups"] = relationship(
+        back_populates="parts", init=False, repr=False
+    )
+
+
+class SeriesEpisodeGroups(db.Model, MappedAsDataclass):
+    __bind_key__ = "tmdb"
+    __tablename__ = "series_episode_groups"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str | None] = mapped_column(default=None)
+    description: Mapped[str | None] = mapped_column(default=None)
+    type: Mapped[int | None] = mapped_column(SmallInteger, default=None)
+    episode_count: Mapped[int | None] = mapped_column(default=None)
+    group_count: Mapped[int | None] = mapped_column(default=None)
+    network_id: Mapped[int | None] = mapped_column(BigInteger, default=None)
+
+    # many-to-one relationship
+    series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id"), init=False)
+    series: Mapped["Series"] = relationship(
+        back_populates="episode_groups", init=False, repr=False
+    )
+    parts: Mapped[list[SeriesEpisodeGroupParts]] = relationship(
+        back_populates="group", cascade="all, delete-orphan", default_factory=list
+    )
+
+
 class Series(db.Model, MappedAsDataclass):
     __bind_key__ = "tmdb"
     __tablename__ = "series"
@@ -462,5 +508,8 @@ class Series(db.Model, MappedAsDataclass):
         secondary=series_keywords_assoc, back_populates="series", default_factory=list
     )
     videos: Mapped[list[SeriesVideos]] = relationship(
+        back_populates="series", default_factory=list, cascade="all, delete-orphan"
+    )
+    episode_groups: Mapped[list[SeriesEpisodeGroups]] = relationship(
         back_populates="series", default_factory=list, cascade="all, delete-orphan"
     )

@@ -144,6 +144,37 @@ CREATE TABLE IF NOT EXISTS staging_series_seasons(
     series_id bigint
 );
 
+-- Episode Groups
+DROP TABLE IF EXISTS staging_series_episode_groups CASCADE;
+
+CREATE TABLE IF NOT EXISTS staging_series_episode_groups(
+    id varchar(64) PRIMARY KEY,
+    name varchar,
+    description varchar,
+    type smallint,
+    episode_count int,
+    group_count int,
+    network_id bigint,
+    series_id bigint
+);
+
+-- Episode Group Parts
+DROP TABLE IF EXISTS staging_series_episode_group_parts CASCADE;
+
+CREATE TABLE IF NOT EXISTS staging_series_episode_group_parts(
+    id varchar(64) PRIMARY KEY,
+    name varchar,
+    part_order int,
+    locked boolean,
+    episode_count int,
+    first_season_number int,
+    first_episode_number int,
+    last_season_number int,
+    last_episode_number int,
+    air_date timestamp,
+    group_id varchar(64)
+);
+
 -- Spoken Languages
 DROP TABLE IF EXISTS staging_series_spoken_languages CASCADE;
 
@@ -325,6 +356,15 @@ ALTER TABLE staging_series_countries_assoc
 ALTER TABLE staging_series_seasons
     ADD CONSTRAINT fk_series_seasons_series_id
     FOREIGN KEY (series_id) REFERENCES staging_series(id) ON DELETE CASCADE;
+
+ALTER TABLE staging_series_episode_groups
+    ADD CONSTRAINT fk_series_episode_groups_series_id
+    FOREIGN KEY (series_id) REFERENCES staging_series(id) ON DELETE CASCADE;
+
+ALTER TABLE staging_series_episode_group_parts
+    ADD CONSTRAINT fk_series_episode_group_parts_group_id
+    FOREIGN KEY (group_id)
+    REFERENCES staging_series_episode_groups(id) ON DELETE CASCADE;
 
 ALTER TABLE staging_series_languages_assoc
     ADD CONSTRAINT fk_series_languages_assoc_series_id

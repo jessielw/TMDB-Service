@@ -19,6 +19,13 @@ from tmdb_service.models import (  # noqa: F401
 )
 
 BASELINE_REVISION = "0001_pre_alembic_1_1"
+# Tables added after the 1.1 baseline: an unversioned 1.1 database lacks them,
+# and the migrations after the baseline create them.
+POST_BASELINE_TABLES = {
+    "job_queue",
+    "series_episode_groups",
+    "series_episode_group_parts",
+}
 MIGRATION_LOCK_ID = 1414341698
 DATABASE_ATTEMPTS = 30
 DATABASE_RETRY_SECONDS = 2
@@ -46,7 +53,7 @@ def _bootstrap_unversioned_database(connection, config: Config) -> None:
         logger.info("Empty database detected; applying migrations from base.")
         return
 
-    required_existing = expected - {"job_queue"}
+    required_existing = expected - POST_BASELINE_TABLES
     missing = required_existing - tables
     if missing:
         missing_list = ", ".join(sorted(missing))
