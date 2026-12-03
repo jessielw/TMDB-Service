@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Episode groups: every series request appends `episode_groups`, and each listed
+  group is fetched from `/tv/episode_group/{id}` (only series that have groups cost
+  extra requests). Stored in the new tables `series_episode_groups` and
+  `series_episode_group_parts` (a part's episode count, first and last episode in
+  TMDB's default numbering, and earliest air date), by both the full sweep and the
+  per-series jobs. Migration `0004_episode_groups`.
+
+### Changed
+
+- Series requests share one rate limiter with their episode-group requests, so
+  `TMDB_RATE_LIMIT` still bounds the total request rate.
+
 ## [1.4.0] - 2026-09-15
 
 ### Changed

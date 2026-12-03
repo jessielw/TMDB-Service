@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import delete as db_delete
 
+from tmdb_service.episode_groups import DETAILS_KEY, episode_group_rows
 from tmdb_service.globals import db, global_config, tmdb_logger
 from tmdb_service.models.movies import (
     Movie,
@@ -27,6 +28,8 @@ from tmdb_service.models.series import (
     SeriesCastMembers,
     SeriesCastRole,
     SeriesCreatedBy,
+    SeriesEpisodeGroupParts,
+    SeriesEpisodeGroups,
     SeriesExternalIDs,
     SeriesGenres,
     SeriesKeywords,
@@ -604,6 +607,33 @@ def insert_series(series_data: dict) -> None:
                 for season in series_data.get("seasons", [])
             ]
             seasons = de_dupe_by_key(seasons, lambda s: s.id)
+
+            # replace episode groups (left alone when they weren't fetched)
+            if DETAILS_KEY in series_data:
+                if series.episode_groups:
+                    # delete the old rows before inserting ones with the same IDs
+                    series.episode_groups.clear()
+                    session.flush()
+                group_rows, part_rows = episode_group_rows(
+                    series_id, series_data[DETAILS_KEY]
+                )
+                groups = {
+                    row["id"]: SeriesEpisodeGroups(
+                        **{k: v for k, v in row.items() if k != "series_id"}
+                    )
+                    for row in group_rows
+                }
+                for row in part_rows:
+                    part = SeriesEpisodeGroupParts(
+                        **{
+                            k: v
+                            for k, v in row.items()
+                            if k not in ("group_id", "air_date")
+                        },
+                        air_date=parse_datetime(row["air_date"]),
+                    )
+                    groups[row["group_id"]].parts.append(part)
+                series.episode_groups = list(groups.values())
 
             # add alternative titles
             alt_titles = [

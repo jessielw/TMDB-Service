@@ -24,6 +24,10 @@ DROP TABLE IF EXISTS series_countries_assoc_old CASCADE;
 
 DROP TABLE IF EXISTS series_seasons_old CASCADE;
 
+DROP TABLE IF EXISTS series_episode_groups_old CASCADE;
+
+DROP TABLE IF EXISTS series_episode_group_parts_old CASCADE;
+
 DROP TABLE IF EXISTS series_spoken_languages_old CASCADE;
 
 DROP TABLE IF EXISTS series_languages_assoc_old CASCADE;

@@ -206,6 +206,38 @@ END IF;
 END
 $$;
 
+-- Episode Groups
+DO $$
+BEGIN
+    IF EXISTS(
+        SELECT
+            1
+        FROM
+            information_schema.tables
+        WHERE
+            table_name = 'series_episode_groups') THEN
+    ALTER TABLE series_episode_groups RENAME TO series_episode_groups_old;
+END IF;
+    ALTER TABLE staging_series_episode_groups RENAME TO series_episode_groups;
+END
+$$;
+
+-- Episode Group Parts
+DO $$
+BEGIN
+    IF EXISTS(
+        SELECT
+            1
+        FROM
+            information_schema.tables
+        WHERE
+            table_name = 'series_episode_group_parts') THEN
+    ALTER TABLE series_episode_group_parts RENAME TO series_episode_group_parts_old;
+END IF;
+    ALTER TABLE staging_series_episode_group_parts RENAME TO series_episode_group_parts;
+END
+$$;
+
 -- Spoken Languages
 DO $$
 BEGIN
