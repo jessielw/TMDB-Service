@@ -76,7 +76,7 @@ def test_empty_database_migrates_to_head_and_is_idempotent(
     monkeypatch, isolated_database_uri
 ):
     migrate_uri(monkeypatch, isolated_database_uri)
-    assert current_revision(isolated_database_uri) == "0004_episode_groups"
+    assert current_revision(isolated_database_uri) == "0005_series_origin_country_text"
 
     engine = create_engine(isolated_database_uri)
     try:
@@ -85,7 +85,7 @@ def test_empty_database_migrates_to_head_and_is_idempotent(
         engine.dispose()
 
     migrate_uri(monkeypatch, isolated_database_uri)
-    assert current_revision(isolated_database_uri) == "0004_episode_groups"
+    assert current_revision(isolated_database_uri) == "0005_series_origin_country_text"
 
 
 def test_unversioned_legacy_database_is_adopted_and_preserves_cast_data(
@@ -171,7 +171,7 @@ def test_already_current_unversioned_database_is_adopted(
     engine.dispose()
 
     migrate_uri(monkeypatch, isolated_database_uri)
-    assert current_revision(isolated_database_uri) == "0004_episode_groups"
+    assert current_revision(isolated_database_uri) == "0005_series_origin_country_text"
 
 
 def test_partial_schema_is_not_stamped(monkeypatch, isolated_database_uri):
@@ -197,7 +197,7 @@ def test_simultaneous_migrators_serialize(monkeypatch, isolated_database_uri):
         futures = [executor.submit(run_migrations) for _ in range(2)]
         for future in futures:
             future.result(timeout=30)
-    assert current_revision(isolated_database_uri) == "0004_episode_groups"
+    assert current_revision(isolated_database_uri) == "0005_series_origin_country_text"
 
 
 def test_title_search_function_and_indexes_are_owned_by_schema_migration(
@@ -282,5 +282,33 @@ def test_staging_promotion_matches_alembic_metadata(monkeypatch, isolated_databa
                 "ix_movie_tmdb_search_title": "movie",
                 "ix_series_tmdb_search_name": "series",
             }
+    finally:
+        engine.dispose()
+
+
+def test_series_origin_country_holds_long_country_lists(
+    monkeypatch, isolated_database_uri
+):
+    countries = str(
+        ["CL", "EE", "FI", "DE", "GR", "IT", "JP", "KE", "MC", "PY", "PT", "SA", "ES"]
+    )
+    assert len(countries) > 64
+    migrate_uri(monkeypatch, isolated_database_uri)
+    sql_dir = Path(__file__).parents[1] / "tmdb_service" / "tmdb_to_csv" / "sql"
+    engine = create_engine(isolated_database_uri)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text((sql_dir / "create_staging_series.sql").read_text())
+            )
+            for table in ("series", "staging_series"):
+                connection.execute(
+                    text(f"INSERT INTO {table} (id, origin_country) VALUES (1, :c)"),
+                    {"c": countries},
+                )
+                stored = connection.execute(
+                    text(f"SELECT origin_country FROM {table} WHERE id = 1")
+                ).scalar_one()
+                assert stored == countries
     finally:
         engine.dispose()

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-04
+
+### Fixed
+
+- Full sweep failed with `StringDataRightTruncation` when a series listed many
+  origin countries (one has 14, 82 characters as stored). `series.origin_country`
+  and its staging column are now unbounded `varchar`. Migration
+  `0005_series_origin_country_text`.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added

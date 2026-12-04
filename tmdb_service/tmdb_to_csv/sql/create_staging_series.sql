@@ -290,7 +290,7 @@ CREATE TABLE IF NOT EXISTS staging_series(
     name varchar,
     number_of_episodes int,
     number_of_seasons int,
-    origin_country varchar(64),
+    origin_country varchar,
     original_language varchar(64),
     original_name varchar,
     overview varchar,
