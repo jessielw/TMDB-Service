@@ -465,7 +465,7 @@ class Series(Base):
     name: Mapped[str | None] = mapped_column(default=None)
     number_of_episodes: Mapped[int | None] = mapped_column(default=None)
     number_of_seasons: Mapped[int | None] = mapped_column(default=None)
-    origin_country: Mapped[str | None] = mapped_column(String(64), default=None)
+    origin_country: Mapped[str | None] = mapped_column(default=None)
     original_language: Mapped[str | None] = mapped_column(String(64), default=None)
     original_name: Mapped[str | None] = mapped_column(default=None)
     overview: Mapped[str | None] = mapped_column(default=None)
