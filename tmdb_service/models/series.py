@@ -406,7 +406,7 @@ class SeriesEpisodeGroupParts(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str | None] = mapped_column(default=None)
-    part_order: Mapped[int | None] = mapped_column(default=None)
+    part_order: Mapped[float | None] = mapped_column(default=None)
     locked: Mapped[bool | None] = mapped_column(default=None)
     episode_count: Mapped[int | None] = mapped_column(default=None)
     first_season_number: Mapped[int | None] = mapped_column(default=None)

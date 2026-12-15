@@ -164,7 +164,7 @@ DROP TABLE IF EXISTS staging_series_episode_group_parts CASCADE;
 CREATE TABLE IF NOT EXISTS staging_series_episode_group_parts(
     id varchar(64) PRIMARY KEY,
     name varchar,
-    part_order int,
+    part_order double precision,
     locked boolean,
     episode_count int,
     first_season_number int,

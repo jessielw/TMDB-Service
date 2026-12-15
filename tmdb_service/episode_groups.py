@@ -102,9 +102,11 @@ async def attach_episode_groups(
     return failed
 
 
-def _order(episode: dict) -> tuple[bool, int]:
+def _order(episode: dict) -> tuple[bool, float]:
+    # TMDB orders are usually ints, but can be fractional (e.g. 108.5).
     order = episode.get("order")
-    return (order is None, order if isinstance(order, int) else 0)
+    numeric = isinstance(order, (int, float)) and not isinstance(order, bool)
+    return (not numeric, order if numeric else 0)
 
 
 def episode_group_rows(
