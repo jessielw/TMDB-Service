@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-15
+
+### Fixed
+
+- Migrations crashed with `ModuleNotFoundError: No module named 'psycopg'`.
+  SQLAlchemy 2.1 made psycopg 3 the default driver for `postgresql://`; the
+  service uses psycopg2, so a bare `postgresql://` / `postgres://`
+  `DATABASE_URI` is now pinned to `postgresql+psycopg2://` for SQLAlchemy.
+  No config change needed.
+
 ## [1.5.2] - 2026-12-15
 
 ### Changed

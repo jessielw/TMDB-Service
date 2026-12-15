@@ -3,6 +3,7 @@ from pathlib import Path
 
 from sqlalchemy import Engine, create_engine
 
+from tmdb_service.db_url import sqlalchemy_url
 from tmdb_service.globals import global_config, tmdb_logger
 from tmdb_service.tasks import download_tmdb_ids
 from tmdb_service.tmdb_task_utils import get_tmdb_api_headers
@@ -171,7 +172,7 @@ async def generate_csvs(first_ingestion: bool):
                 f"({fetch_failures / total_ids:.2%}). Promoting would delete live titles."
             )
 
-        engine = create_engine(global_config.DATABASE_URI)
+        engine = create_engine(sqlalchemy_url(global_config.DATABASE_URI))
         sql_dir = Path(__file__).parent / "sql"
 
         create_staging_tables(engine, sql_dir)

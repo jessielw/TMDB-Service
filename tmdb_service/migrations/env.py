@@ -3,6 +3,7 @@ import os
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from tmdb_service.db_url import sqlalchemy_url
 from tmdb_service.db_utils import Base
 from tmdb_service.models import (  # noqa: F401
     job_queue,
@@ -33,7 +34,7 @@ def configure_context(connection=None, url=None):
 
 
 def run_migrations_offline() -> None:
-    configure_context(url=os.environ["DATABASE_URI"])
+    configure_context(url=sqlalchemy_url(os.environ["DATABASE_URI"]))
     with context.begin_transaction():
         context.run_migrations()
 
@@ -47,7 +48,7 @@ def run_migrations_online() -> None:
         return
 
     section = config.get_section(config.config_ini_section) or {}
-    section["sqlalchemy.url"] = os.environ["DATABASE_URI"]
+    section["sqlalchemy.url"] = sqlalchemy_url(os.environ["DATABASE_URI"])
     connectable = engine_from_config(
         section,
         prefix="sqlalchemy.",

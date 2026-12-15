@@ -10,6 +10,8 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
+from tmdb_service.db_url import sqlalchemy_url
+
 from tmdb_service.db_utils import Base
 from tmdb_service.models import (  # noqa: F401
     job_queue,
@@ -82,7 +84,7 @@ def _connect_with_retry(engine: Engine) -> Connection:
 
 
 def run_migrations() -> None:
-    database_uri = os.environ["DATABASE_URI"].strip()
+    database_uri = sqlalchemy_url(os.environ["DATABASE_URI"])
     engine = create_engine(database_uri, poolclass=NullPool)
     connection = _connect_with_retry(engine)
     try:
