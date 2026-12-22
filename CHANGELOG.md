@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.5] - 2026-12-22
+
+### Fixed
+
+- Changes sync failed on every run once a day exceeded 500 pages of changes, which
+  also blocked every later day. It now reads as many pages as TMDB serves (currently
+  1000). If a day still has more, the sync completes and reports the number of
+  missed changes in the log and by webhook; a full sweep refreshes them.
+- Changes sync queried two calendar days per request because TMDB's `end_date` is
+  inclusive. Each day is now queried once, on its own.
+- A rate limit (429), server error or dropped connection while listing changes is now
+  retried instead of failing the whole sync.
+
 ## [1.5.4] - 2026-12-15
 
 ### Fixed

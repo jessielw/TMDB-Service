@@ -134,6 +134,9 @@ CRON_MISSING_ONLY='off'
 - TMDB permits at most a 14-day changes lookback. If the last successful changes sync
   is older than that, the service logs and sends a webhook warning, then covers the
   available 14 days. Run a forced full sweep to fill the older gap.
+- TMDB limits how many changes it serves per day (currently 100,000 each for movies and
+  series). On a busier day, the sync processes what is available, then logs and sends a
+  webhook warning with the number missed. Run a forced full sweep to refresh them.
 - Missing-ID sweeps only insert absent titles; use changes sync or a full sweep to
   refresh titles already in the database.
 

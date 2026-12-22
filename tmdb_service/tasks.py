@@ -30,6 +30,7 @@ from tmdb_service.tmdb_task_utils import (
 RETRY_KEY_MOVIES = "changes_sync_retry_movies"
 RETRY_KEY_SERIES = "changes_sync_retry_series"
 MAX_RETRY_IDS = 50_000
+DOCUMENTED_MAX_PAGE = 500
 
 
 def _retry_delay(error: Exception, attempt: int) -> float:
@@ -520,44 +521,52 @@ async def prune_deleted_records():
     )
 
 
-async def fetch_all_tmdb_changes(
-    endpoint: str, start_date: str | None = None, end_date: str | None = None
-) -> list[dict]:
-    """Fetch all changed IDs from TMDB, handling pagination with 500-page API limit."""
-    headers = get_tmdb_api_headers()
-    base_url = f"https://api.themoviedb.org/3/{endpoint}"
-    params = []
-    if start_date:
-        params.append(f"start_date={start_date}")
-    if end_date:
-        params.append(f"end_date={end_date}")
-    params_str = "&".join(params)
-    url = f"{base_url}?{params_str}" if params_str else base_url
+async def fetch_all_tmdb_changes(endpoint: str, day: str) -> tuple[list[dict], int]:
+    """
+    Fetch the IDs changed on one UTC day (YYYY-MM-DD).
 
+    Returns the results and how many more TMDB reported but would not serve.
+    """
+    url = f"https://api.themoviedb.org/3/{endpoint}?start_date={day}&end_date={day}"
+    headers = get_tmdb_api_headers()
+
+    max_attempts = 6
+    attempt = 1
     results = []
     page = 1
     total_pages = 1
-    MAX_PAGE = 500  # TMDB API hard limit
+    total_results = 0
 
     async with aiohttp.ClientSession() as session:
-        while page <= total_pages and page <= MAX_PAGE:
-            paged_url = f"{url}&page={page}" if "?" in url else f"{url}?page={page}"
-            async with session.get(paged_url, headers=headers) as resp:
-                resp.raise_for_status()
-                data = await resp.json()
-                results.extend(data.get("results", []))
-                total_pages = data.get("total_pages", 1)
-                page += 1
+        while page <= total_pages:
+            try:
+                async with session.get(f"{url}&page={page}", headers=headers) as resp:
+                    # TMDB documents a 500-page cap but serves 1000 here (December
+                    # 2026), so page until it refuses instead of assuming either.
+                    if resp.status == 400 and page > DOCUMENTED_MAX_PAGE:
+                        return results, max(0, total_results - len(results))
+                    resp.raise_for_status()
+                    data = await resp.json()
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                status = getattr(e, "status", None)
+                rejected = status is not None and 400 <= status < 500 and status != 429
+                if rejected or attempt == max_attempts:
+                    raise
+                delay = _retry_delay(e, attempt)
+                tmdb_logger.warning(
+                    f"Retry {attempt}/{max_attempts - 1} for {endpoint} {day} page "
+                    f"{page} ({e}); waiting {delay:.1f} seconds."
+                )
+                await asyncio.sleep(delay)
+                attempt += 1
+                continue
+            attempt = 1
+            results.extend(data.get("results", []))
+            total_pages = data.get("total_pages", 1)
+            total_results = data.get("total_results", 0)
+            page += 1
 
-        if total_pages > MAX_PAGE:
-            raise RuntimeError(
-                f"{endpoint}: hit the TMDB {MAX_PAGE}-page limit for "
-                f"{start_date} to {end_date} ({total_pages} pages exist, "
-                f"{len(results)} retrieved). Refusing to advance the sync watermark "
-                f"past changes that were not fetched."
-            )
-
-    return results
+    return results, 0
 
 
 async def process_tmdb_changes_sync():
@@ -590,53 +599,43 @@ async def process_tmdb_changes_sync():
 
     end_date = datetime.now(timezone.utc)
 
-    # Calculate total days in the range.
-    total_days = (end_date - start_date).days
-
-    # TMDB caps changes endpoints at 500 pages x 100 items. Always query one day at
-    # a time so recovery after an outage cannot combine several busy days.
-    chunk_days = 1
-    tmdb_logger.info(
-        f"Date range is {total_days} days. Processing in 1-day chunks "
-        f"to stay under the TMDB pagination limit."
-    )
-
     all_movie_ids = []
     all_series_ids = []
+    gaps: list[str] = []
 
-    # process in chunks
-    current_start = start_date
-    while current_start < end_date:
-        current_end = min(current_start + timedelta(days=chunk_days), end_date)
-        start_str = current_start.strftime("%Y-%m-%d")
-        end_str = current_end.strftime("%Y-%m-%d")
+    # TMDB treats end_date as inclusive and caps the pages per query, so query each
+    # calendar day on its own.
+    current_day = start_date.date()
+    while current_day <= end_date.date():
+        day = current_day.isoformat()
+        tmdb_logger.info(f"Syncing changes for {day}")
 
-        tmdb_logger.info(f"Syncing changes from {start_str} to {end_str}")
-
-        # fetch changed movie IDs for this chunk
-        movie_changes = await fetch_all_tmdb_changes(
-            "movie/changes", start_date=start_str, end_date=end_str
+        movie_changes, missed_movies = await fetch_all_tmdb_changes(
+            "movie/changes", day
         )
-        chunk_movie_ids = [
+        day_movie_ids = [
             item["id"] for item in movie_changes if item.get("adult") is not True
         ]
-        all_movie_ids.extend(chunk_movie_ids)
+        all_movie_ids.extend(day_movie_ids)
 
-        # fetch changed series IDs for this chunk
-        series_changes = await fetch_all_tmdb_changes(
-            "tv/changes", start_date=start_str, end_date=end_str
-        )
-        chunk_series_ids = [
+        series_changes, missed_series = await fetch_all_tmdb_changes("tv/changes", day)
+        day_series_ids = [
             item["id"] for item in series_changes if item.get("adult") is not True
         ]
-        all_series_ids.extend(chunk_series_ids)
+        all_series_ids.extend(day_series_ids)
 
         tmdb_logger.info(
-            f"Chunk {start_str} to {end_str}: "
-            f"{len(chunk_movie_ids)} movies, {len(chunk_series_ids)} series"
+            f"{day}: {len(day_movie_ids)} movies, {len(day_series_ids)} series"
         )
+        # Retrying cannot reach these, so report them rather than block every later day.
+        for missed, label in ((missed_movies, "movie"), (missed_series, "series")):
+            if missed:
+                gaps.append(f"{missed} {label} changes on {day}")
+                tmdb_logger.warning(
+                    f"{day}: TMDB's page limit hides {missed} {label} changes."
+                )
 
-        current_start = current_end
+        current_day += timedelta(days=1)
 
     # Deduplicate IDs and fold in failures carried over from the previous run.
     movie_ids = list(set(all_movie_ids) | set(retry_movies))
@@ -699,3 +698,13 @@ async def process_tmdb_changes_sync():
         )
         session.commit()
     tmdb_logger.info("Changes sync metadata timestamp updated.")
+
+    if gaps:
+        warning = (
+            f"TMDB's page limit hid {', '.join(gaps)}. "
+            "A full sweep is required to refresh them."
+        )
+        tmdb_logger.warning(warning)
+        await update_media_release_webhook_async(
+            f"**TMDB Service data gap:** {warning}"
+        )
